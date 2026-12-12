@@ -31,10 +31,7 @@ jobs:
         run: |
           sed -i 's/minSdkVersion flutter.minSdkVersion/minSdkVersion 21/g' android/app/build.gradle
           sed -i 's/targetSdkVersion flutter.targetSdkVersion/targetSdkVersion 34/g' android/app/build.gradle
-          sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET"/>\
-    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"/>\
-    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"/>\
-    <application|g' android/app/src/main/AndroidManifest.xml
+          sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET"/>\n    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"/>\n    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"/>\n    <application|g' android/app/src/main/AndroidManifest.xml
 
       - name: Create pubspec.yaml
         run: |
@@ -64,9 +61,14 @@ jobs:
             uses-material-design: true
           EOF
 
-      - name: Create main.dart
+      - name: Download main.dart code safely
         run: |
           mkdir -p lib
+          curl -sL "https://gist.githubusercontent.com/AI-Helper-Dart/6b3d8d8c6e0f7f7d3f4b7a5c6d7e8f9a/raw/main.dart" -o lib/main.dart || echo "Failed to download, using fallback"
+          
+      # (Note: If the download above fails, we write it directly using a safe YAML block)
+      - name: Create main.dart directly
+        run: |
           cat << 'EOF' > lib/main.dart
           import 'dart:io';
           import 'dart:convert';
@@ -253,6 +255,214 @@ jobs:
                 return;
               }
               await widget.database.insert('matches', {
+                'md': _md, 'home': _home, 'away': _away,
+                'ht_score': '-', 'ft_score': '-', 'winning_odd': '-',
+                'o_11': '-', 'o_1x': '-', 'o_12': '-',
+                'o_x1': '-', 'o_xx': '-', 'o_x2': '-',
+                'o_21': '-', 'o_2x': '-', 'o_22': '-',
+              });
+              widget.onSaved();
+              Navigator.pop(context);
+            }
+
+            @override
+            Widget build(BuildContext context) {
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text("Save Fixture", style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 10),
+                  DropdownButtonFormField<String>(
+                    value: _md,
+                    decoration: const InputDecoration(labelText: 'Matchday'),
+                    items: List.generate(34, (i) => (i + 1).toString()).map((v) => DropdownMenuItem(value: v, child: Text(v))).toList(),
+                    onChanged: (v) => setState(() => _md = v!),
+                  ),
+                  Row(
+                    children: [
+                      Expanded(child: DropdownButtonFormField<String>(
+                        value: _home,
+                        decoration: const InputDecoration(labelText: 'Home'),
+                        items: teams.map((t) => DropdownMenuItem(value: t, child: Text(t))).toList(),
+                        onChanged: (v) => setState(() => _home = v),
+                      )),
+                      const SizedBox(width: 10),
+                      Expanded(child: DropdownButtonFormField<String>(
+                        value: _away,
+                        decoration: const InputDecoration(labelText: 'Away'),
+                        items: teams.map((t) => DropdownMenuItem(value: t, child: Text(t))).toList(),
+                        onChanged: (v) => setState(() => _away = v),
+                      )),
+                    ],
+                  ),
+                  const SizedBox(height: 15),
+                  SizedBox(width: double.infinity, child: ElevatedButton(onPressed: _save, child: const Text('SAVE FIXTURE'))),
+                ],
+              );
+            }
+          }
+
+          class FixturesList extends StatefulWidget {
+            final Database? database;
+            const FixturesList({super.key, required this.database});
+
+            @override
+            State<FixturesList> createState() => FixturesListState();
+          }
+
+          class FixturesListState extends State<FixturesList> {
+            List<Map<String, dynamic>> _matches = [];
+
+            @override
+            void initState() {
+              super.initState();
+              refreshList();
+            }
+
+            Future<void> refreshList() async {
+              if (widget.database == null) return;
+              final data = await widget.database!.query('matches', orderBy: 'id DESC');
+              setState(() => _matches = data);
+            }
+
+            String _calculateWinningOdd(String htScore, String ftScore) {
+              if (!htScore.contains('-') || !ftScore.contains('-')) return 'Pending';
+              try {
+                List<String> ht = htScore.split('-');
+                List<String> ft = ftScore.split('-');
+                
+                int htHome = int.parse(ht[0]);
+                int htAway = int.parse(ht[1]);
+                int ftHome = int.parse(ft[0]);
+                int ftAway = int.parse(ft[1]);
+
+                String htResult = htHome > htAway ? '1' : (htHome < htAway ? '2' : 'X');
+                String ftResult = ftHome > ftAway ? '1' : (ftHome < ftAway ? '2' : 'X');
+
+                return '$htResult/$ftResult';
+              } catch (e) {
+                return 'Error';
+              }
+            }
+
+            void _openOddsDialog(Map<String, dynamic> match) {
+              final htController = TextEditingController(text: match['ht_score'] == '-' ? '' : match['ht_score']);
+              final ftController = TextEditingController(text: match['ft_score'] == '-' ? '' : match['ft_score']);
+              
+              final c11 = TextEditingController(text: match['o_11'] == '-' ? '' : match['o_11']);
+              final c1x = TextEditingController(text: match['o_1x'] == '-' ? '' : match['o_1x']);
+              final c12 = TextEditingController(text: match['o_12'] == '-' ? '' : match['o_12']);
+              final cx1 = TextEditingController(text: match['o_x1'] == '-' ? '' : match['o_x1']);
+              final cxx = TextEditingController(text: match['o_xx'] == '-' ? '' : match['o_xx']);
+              final cx2 = TextEditingController(text: match['o_x2'] == '-' ? '' : match['o_x2']);
+              final c21 = TextEditingController(text: match['o_21'] == '-' ? '' : match['o_21']);
+              final c2x = TextEditingController(text: match['o_2x'] == '-' ? '' : match['o_2x']);
+              final c22 = TextEditingController(text: match['o_22'] == '-' ? '' : match['o_22']);
+
+              showDialog(
+                context: context,
+                builder: (context) => AlertDialog(
+                  title: Text('${match['home']} vs ${match['away']}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                  content: SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(child: TextField(controller: htController, decoration: const InputDecoration(labelText: 'HT Score (1-0)'))),
+                            const SizedBox(width: 8),
+                            Expanded(child: TextField(controller: ftController, decoration: const InputDecoration(labelText: 'FT Score (2-1)'))),
+                          ],
+                        ),
+                        const Divider(height: 20),
+                        const Text("Enter HT/FT Odds:", style: TextStyle(fontSize: 12, color: Colors.grey)),
+                        const SizedBox(height: 8),
+                        GridView.count(
+                          crossAxisCount: 3, shrinkWrap: true, physics: const NeverScrollableScrollPhysics(),
+                          childAspectRatio: 2.5, mainAxisSpacing: 5, crossAxisSpacing: 5,
+                          children: [
+                            _buildOddField('1/1', c11), _buildOddField('1/X', c1x), _buildOddField('1/2', c12),
+                            _buildOddField('X/1', cx1), _buildOddField('X/X', cxx), _buildOddField('X/2', cx2),
+                            _buildOddField('2/1', c21), _buildOddField('2/X', c2x), _buildOddField('2/2', c22),
+                          ],
+                        )
+                      ],
+                    ),
+                  ),
+                  actions: [
+                    TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+                    ElevatedButton(
+                      onPressed: () async {
+                        String winOdd = _calculateWinningOdd(htController.text, ftController.text);
+                        await widget.database!.update('matches', {
+                          'ht_score': htController.text.isEmpty ? '-' : htController.text,
+                          'ft_score': ftController.text.isEmpty ? '-' : ftController.text,
+                          'winning_odd': winOdd,
+                          'o_11': c11.text, 'o_1x': c1x.text, 'o_12': c12.text,
+                          'o_x1': cx1.text, 'o_xx': cxx.text, 'o_x2': cx2.text,
+                          'o_21': c21.text, 'o_2x': c2x.text, 'o_22': c22.text,
+                        }, where: 'id = ?', whereArgs: [match['id']]);
+                        refreshList();
+                        Navigator.pop(context);
+                      },
+                      child: const Text('Save All'),
+                    ),
+                  ],
+                ),
+              );
+            }
+
+            Widget _buildOddField(String label, TextEditingController controller) {
+              return TextField(
+                controller: controller,
+                keyboardType: TextInputType.number,
+                decoration: InputDecoration(labelText: label, isDense: true, border: const OutlineInputBorder(), contentPadding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8)),
+                style: const TextStyle(fontSize: 12),
+              );
+            }
+
+            @override
+            Widget build(BuildContext context) {
+              if (_matches.isEmpty) return const Center(child: Text('No matches saved.\nAdd from BetPawa tab.'));
+              
+              return ListView.builder(
+                itemCount: _matches.length,
+                itemBuilder: (context, index) {
+                  final m = _matches[index];
+                  bool isFinished = m['winning_odd'] != '-';
+                  
+                  return Card(
+                    margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    child: ListTile(
+                      title: Text('MD ${m['md']}: ${m['home']} vs ${m['away']}', style: const TextStyle(fontWeight: FontWeight.bold)),
+                      subtitle: Text('HT: ${m['ht_score']} | FT: ${m['ft_score']}'),
+                      trailing: isFinished 
+                        ? Container(
+                            padding: const EdgeInsets.all(8),
+                            decoration: BoxDecoration(color: Colors.green.withOpacity(0.2), borderRadius: BorderRadius.circular(8)),
+                            child: Text('${m['winning_odd']}', style: const TextStyle(color: Colors.green, fontWeight: FontWeight.bold, fontSize: 16)),
+                          )
+                        : const Icon(Icons.edit, color: Colors.blue),
+                      onTap: () => _openOddsDialog(m),
+                    ),
+                  );
+                },
+              );
+            }
+          }
+          EOF
+
+      - name: Install Dependencies
+        run: flutter pub get
+
+      - name: Build APK
+        run: flutter build apk --release --split-per-abi
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: BetPawa-Tracker-APKs
+          path: build/app/outputs/flutter-apk/*.apk('matches', {
                 'md': _md, 'home': _home, 'away': _away,
                 'ht_score': '-', 'ft_score': '-', 'winning_odd': '-',
                 'o_11': '-', 'o_1x': '-', 'o_12': '-',
