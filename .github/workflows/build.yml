@@ -1,27 +1,52 @@
-name: betpawa_tracker
-description: A lite app to track BetPawa HT/FT odds.
-publish_to: 'none'
-version: 1.0.0+1
+name: Build Android APK
 
-environment:
-  sdk: '>=3.0.0 <4.0.0'
+on:
+  push:
+    branches: [ "main", "master" ]
+  workflow_dispatch:
 
-dependencies:
-  flutter:
-    sdk: flutter
-  webview_flutter: ^4.7.0
-  sqflite: ^2.3.0
-  path: ^1.8.3
-  pdf: ^3.10.7
-  printing: ^5.11.0
-  share_plus: ^7.2.1
-  path_provider: ^2.1.1
-  file_picker: ^6.1.1
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
 
-dev_dependencies:
-  flutter_test:
-    sdk: flutter
-  flutter_lints: ^3.0.0
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'zulu'
+          java-version: '17'
 
-flutter:
-  uses-material-design: true
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.19.0'
+          channel: 'stable'
+
+      - name: Generate Android Scaffold
+        run: |
+          flutter create --project-name betpawa_tracker --platforms android temp_app
+          cp -r temp_app/android .
+          rm -rf temp_app
+
+      - name: Apply Android 5 to 15 Compatibility
+        run: |
+          # Set minimum SDK to 21 (Android 5) and target to 34 (Android 14/15)
+          sed -i 's/minSdkVersion flutter.minSdkVersion/minSdkVersion 21/g' android/app/build.gradle
+          sed -i 's/targetSdkVersion flutter.targetSdkVersion/targetSdkVersion 34/g' android/app/build.gradle
+          
+          # Add Internet and Storage permissions
+          sed -i 's/<application/<uses-permission android:name="android.permission.INTERNET"\/>\n    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"\/>\n    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"\/>\n    <application/g' android/app/src/main/AndroidManifest.xml
+
+      - name: Install Dependencies
+        run: flutter pub get
+
+      - name: Build APK
+        run: flutter build apk --release --split-per-abi
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: BetPawa-Tracker-APKs
+          path: build/app/outputs/flutter-apk/*.apk
